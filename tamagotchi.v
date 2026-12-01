@@ -11,7 +11,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     wire sick;
     wire [3:0] fullness, happiness, energy;
     wire [1:0] mood;
-    wire dead, neglect_dead, sickness_timout;
+    wire dead, neglect_dead, sickness_timeout;
     wire [2:0] stage;
     wire alive_run;
 
@@ -41,7 +41,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     // dead
     assign sickness_timeout = alive_run && sick && (sickness_leds == 10'b0) && !medicine_pulse;
 
-    assign dead = neglect_dead || (stage == 3'd5) || sickness_timout;
+    assign dead = neglect_dead || (stage == 3'd5) || sickness_timeout;
 
     // KEY1 feeds, KEY2 plays, KEY3 gives medicine (flipflops of KEYS 0-3)
     assign feed_pulse = !sleeping && buttons_previous[0] && !buttons_sync2[0];
@@ -108,7 +108,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
 
     life_stage stages (
         .clk(CLOCK_50),
-        .resetn(resetn),
+        .resetn(game_resetn),
         .tick(tick),
         .go(SW[9]),
         .dead_in(dead),
@@ -118,7 +118,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
 
     energy pet_energy (
         .clk(CLOCK_50),
-        .resetn(resetn),
+        .resetn(game_resetn),
         .tick(tick),
         .RUN(alive_run),
         .SW(sleep_sync2),
@@ -129,7 +129,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
 
     fullness_happiness needs (
         .clk(CLOCK_50),
-        .resetn(resetn),
+        .resetn(game_resetn),
         .tick(tick),
         .run(alive_run),
         .sleeping(sleeping),
@@ -141,7 +141,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
 
     health sickness_test (
         .clk(CLOCK_50),
-        .resetn(resetn),
+        .resetn(game_resetn),
         .tick(tick),
         .run(alive_run),
         .medicine(medicine_pulse),
@@ -155,7 +155,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     // pet mood FSM
     mood_controller pet_mood (
         .clk(CLOCK_50),
-        .resetn(resetn),
+        .resetn(game_resetn),
         .tick(tick),
         .run(alive_run),
         .energy(energy),

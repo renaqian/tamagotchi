@@ -46,8 +46,8 @@ module life_stage #(
     wire alive = (stage >= BABY) && (stage <= ELDER);
     assign alive_run = go & alive;
 
-    always @(posedge clk or negedge resetn) begin
-        if (!resetn) begin
+    always @(posedge CLOCK_50 or negedge resetn) begin
+        if (!game_resetn) begin
             stage <= EGG;
             timer <= 16'd0;
         end else if (stage != DEAD) begin

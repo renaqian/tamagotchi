@@ -15,7 +15,7 @@ input wire [3:0] energy, input wire [3:0] fullness, input wire [3:0] happiness, 
             if (energy != 4'd0 || sleeping)
                 energy_count <= 4'd0;
             else if (tick) begin
-                if (energy_count == 4'd4)
+                if (energy_count == 4'd3)
                     dead <= 1'b1;
                 else
                     energy_count <= energy_count + 4'd1;
@@ -25,7 +25,7 @@ input wire [3:0] energy, input wire [3:0] fullness, input wire [3:0] happiness, 
             if (fullness != 4'd0)
                 fullness_count <= 4'd0;
             else if (tick) begin
-                if (fullness_count == 4'd4)
+                if (fullness_count == 4'd3)
                     dead <= 1'b1;
                 else
                     fullness_count <= fullness_count + 4'd1;
@@ -35,7 +35,7 @@ input wire [3:0] energy, input wire [3:0] fullness, input wire [3:0] happiness, 
             if (happiness != 4'd0)
                 happiness_count <= 4'd0;
             else if (tick) begin
-                if (happiness_count == 4'd4)
+                if (happiness_count == 4'd3)
                     dead <= 1'b1;
                 else
                     happiness_count <= happiness_count + 4'd1;
