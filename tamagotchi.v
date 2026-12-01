@@ -41,7 +41,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     // dead
     assign sickness_timeout = alive_run && sick && (sickness_leds == 10'b0) && !medicine_pulse;
 
-    assign dead = neglect_dead || (stage == 3'd5) || sickness_timeout;
+    assign dead = neglect_dead || sickness_timeout;
 
     // KEY1 feeds, KEY2 plays, KEY3 gives medicine (flipflops of KEYS 0-3)
     assign feed_pulse = !sleeping && buttons_previous[0] && !buttons_sync2[0];
@@ -110,7 +110,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
         .clk(CLOCK_50),
         .resetn(game_resetn),
         .tick(tick),
-        .go(SW[9]),
+        .go(SW[9] && game_on),
         .dead_in(dead),
         .stage(stage),
         .alive_run(alive_run)
