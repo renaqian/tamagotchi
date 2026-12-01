@@ -33,6 +33,10 @@ module pet_display #(
     input [1:0] mood,
     input sick,
     input sleeping,
+    input select_mode,
+    input [1:0] character,
+    input [1:0 ] choice,
+    input choice_valid,
     output reg [8:0] color,
     output reg [8:0] x,
     output reg [7:0] y,
@@ -55,6 +59,19 @@ module pet_display #(
     localparam SICK     = 3'd4;
     localparam SICK_SLEEPING = 3'd5;
 
+    localparam NUM_CHARS = 3;
+    localparam PICS_PER_CHAR = 26;
+    localparam NUM_PICS = NUM_CHARS * PICS_PER_CHAR;
+    localparam IMG_SIZE = 4800;
+    localparam PAL_SIZE = 32;
+    localparam SEL_SIZE = 19200;
+
+    localparam [7:0] SLOT_X0 = 8'd10;
+    localparam [7:0] SLOT_X1 = 8'd60;
+    localparam [7:0] SLOT_X2 = 8'd110;
+    localparam [7:0] SLOT_Y = 8'd40;
+    localparam [8:0] HIGHLIGHT_COLOR = 9'b111_111_000;
+    
     reg [2:0] appearance;
 
     // changing images based on mood FSM. sick + sleeping -> sick -> sleeping -> mood
@@ -79,8 +96,6 @@ module pet_display #(
         end
     end
 
-    // rena add the images pls each image should be 80x60 and u can change the filenames or wtv
-
     reg [4:0] picture;
 
     always @* begin
@@ -97,28 +112,43 @@ module pet_display #(
     // 80x60 pixels per picture, 26 pictures
     // Quartus loads these ROMs from MIF files during compilation.
 
-    localparam NUM_PICS = 26;
-    localparam [12:0] IMG_SIZE = 13'd4800; // 80*60
+    wire [6:0] global_picture = character * 7'26 + picture;
 
-    (* ram_init_file = "MIF/pet_80_9.mif" *)
+    reg [4:0] index_rom
 
-    reg [8:0] rom [0:NUM_PICS*4800-1];
+    (* ram_init_file = "MIF/pet_index.mif" *)
+    reg [4:0] index_rom [0:NUM_PICS*IMG_SIZE-1];
+
+    (* ram_init_file = "MIF/pet_palette.mif" *)
+    reg [8:0] palette_rom [0:NUM_PICS*PAL_SIZE-1];
+
+    (* ram_init_file = "MIF/select_160_9.mif" *)
+    reg [8:0] select_rom [0:SEL_SIZE-1];
 
     reg [8:0] sx;
     reg [7:0] sy;
-    reg [4:0] selected; // pic num for this frame
+    reg [6:0] selected; // pic num for this frame
+    reg frame_select;
+    reg [1:0] frame_choice;
+    reg frame_valid;
 
     always @(posedge clk) begin
         if (!resetn) begin
             sx <= 9'd0;
             sy <= 8'd0;
-            selected <= 5'd0;
+            selected <= 7'd0;
+            frame_select <= 1'b1;
+            frame_choice <= 2'd0;
+            frame_valid <= 1'b0;
 
         end else if (sx == W - 1) begin
             sx <= 9'd0;
             if (sy == H - 1) begin
                 sy <= 8'd0;
-                selected <= picture;
+                selected <= global_picture;
+                frame_select <= select_mode;
+                frame_choice <= choice;
+                frame_valid <= choice_valid;
             end else
                 sy <= sy + 1'b1;
         end else 
@@ -140,39 +170,61 @@ module pet_display #(
                   {3'b0, image_y, 4'b0} +
                   {6'b0, image_x};
 
-    wire [16:0] rom_addr = selected * IMG_SIZE + addr;
+    wire [18:0] index_addr = selected * 19'd4800 + addr;
 
-    reg [8:0] pixel;
-    reg [8:0] x1;
-    reg [7:0] y1;
+    wire [7:0] sel_x = sx[8:1];
+    wire [6:0] sel_y = sy[7:1];
+
+    wire [14:0] sel_addr = {1'b0, sel_y, 7'b0} + {3'b0, sel_y, 5'b0} + {7'b0, sel_x};
+
+    wire [7:0] sel_y8 = {1'b0, sel_y};
+    wire in_outer = (sel_x  >= slot_x - 8'd3) && (sel_x  <= slot_x + 8'd42) &&
+                    (sel_y8 >= SLOT_Y - 8'd3) && (sel_y8 <= SLOT_Y + 8'd32);
+    wire in_inner = (sel_x  >= slot_x - 8'd1) && (sel_x  <= slot_x + 8'd40) &&
+                    (sel_y8 >= SLOT_Y - 8'd1) && (sel_y8 <= SLOT_Y + 8'd30);
+    wire highlight = frame_valid && in_outer && !in_inner;
+    
+    reg [4:0] colour_num;
+    reg [8:0] sel_pixel1, sel_pixel2, pet_pixel;
+    reg [6:0] pic1;
+    reg mode1, mode2, hl1, hl2;
+    reg [8:0] x1, x2;
+    reg [7:0] y1, y2;
     reg valid1;
     reg valid2;
+    reg valid3;
 
     always @(posedge clk) begin
-        pixel <= rom[rom_addr];
-
+        colour_num <= index_rom[index_addr];
+        sel_pixel1 <= select_rom[sel_addr];
+        pic1 <= selected;
+        mode1 <= frame_select;
+        hl1 <= highlight;
         x1 <= sx;
         y1 <= sy;
-
-        if (!resetn)
-            valid1 <= 1'b0;
-        else
-            valid1 <= 1'b1;
+        valid1 <= resetn;
     end
 
     // show the pixel + coords
     always @(posedge clk) begin
-        color <= pixel;
-        x <= x1;
-        y <= y1;
-
-        if (!resetn)
-            valid2 <= 1'b0;
-        else
-            valid2 <= valid1;
-
+        pet_pixel <= palette_rom[{pic1, colour_num}];
+        sel_pixel2 <= sel_pixel1;
+        mode2 <= mode1;
+        hl2 <= hl1;
+        x2 <= x1;
+        y2 <= y1;
+        valid2 <= resetn && valid1;
     end
 
+    always @(posedge clk) begin
+        if (mode2)
+            color <= hl2 ? HIGHLIGHT_COLOR : sel_pixel2;
+        else
+            color <= pet_pixel;
+        x <= x2;
+        y <= y2;
+        valid3 <= resetn && valid2;
+
     // write every cycle: the scan rewrites every pixel
-    assign write = resetn && valid2;
+    assign write = resetn && valid3;
 endmodule

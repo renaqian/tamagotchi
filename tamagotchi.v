@@ -15,6 +15,12 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     wire [2:0] stage;
     wire alive_run;
 
+    wire game_on;
+    wire game_resetn;
+    wire select_mode;
+    wire [1:0] character, choice;
+    wire choice_valid;
+
     reg [25:0] tick_count;
     reg [2:0] buttons_sync1, buttons_sync2;
     reg [2:0] buttons_previous;
@@ -26,6 +32,8 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
 
     // KEY0 resets the whole game. actie low buttons
     assign resetn = KEY[0];
+
+    assign game_resetn = resetn & game_on;
 
     // One tick per sec from 50 MHz clock
     assign tick = (tick_count == 26'd49_999_999);
@@ -67,6 +75,20 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     end
 
     // instantiate the modules
+
+    character_select chooser (
+        .clk(CLOCK_50),
+        .resetn(resetn),
+        .char_sw(SW[8:6]),
+        .go(SW[9]),
+        .dead(stage == 3'd5),
+        .character(character),
+        .choice(choice),
+        .choice_valid(choice_valid),
+        .select_mode(select_mode),
+        .game_on(game_on)
+    )
+
     life_stage stages (
         .clk(CLOCK_50),
         .resetn(resetn),
@@ -150,6 +172,10 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
         .mood(mood),
         .sick(sick),
         .sleeping(sleeping),
+        .select_mode(select_mode),
+        .character(character),
+        .choice(choice),
+        .choice_valid(choice_valid),
         .color(vga_color),
         .x(vga_x),
         .y(vga_y),
@@ -174,7 +200,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     
     defparam VGA.RESOLUTION = "320x240";
     defparam VGA.COLOR_DEPTH = 9;
-    defparam VGA.BACKGROUND_IMAGE = "./MIF/pet_80_9.mif";
+    defparam VGA.BACKGROUND_IMAGE = "./MIF/background_320_9.mif";
     
 endmodule
 
