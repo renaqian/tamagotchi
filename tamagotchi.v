@@ -11,7 +11,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
     wire sick;
     wire [3:0] fullness, happiness, energy;
     wire [1:0] mood;
-    wire dead;
+    wire dead, neglect_dead, sickness_timout;
     wire [2:0] stage;
     wire alive_run;
 
@@ -37,6 +37,11 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
 
     // One tick per sec from 50 MHz clock
     assign tick = (tick_count == 26'd49_999_999);
+
+    // dead
+    assign sickness_timeout = alive_run && sick && (sickness_leds == 10'b0) && !medicine_pulse;
+
+    assign dead = neglect_dead || (stage == 3'd5) || sickness_timout;
 
     // KEY1 feeds, KEY2 plays, KEY3 gives medicine (flipflops of KEYS 0-3)
     assign feed_pulse = !sleeping && buttons_previous[0] && !buttons_sync2[0];
@@ -76,6 +81,18 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
 
     // instantiate the modules
 
+    death_controller neglect (
+    .clk(CLOCK_50),
+    .resetn(game_resetn),
+    .tick(tick),
+    .run(alive_run),
+    .energy(energy),
+    .fullness(fullness),
+    .happiness(happiness),
+    .sleeping(sleeping),
+    .dead(neglect_dead)
+);
+
     character_select chooser (
         .clk(CLOCK_50),
         .resetn(resetn),
@@ -87,7 +104,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
         .choice_valid(choice_valid),
         .select_mode(select_mode),
         .game_on(game_on)
-    )
+    );
 
     life_stage stages (
         .clk(CLOCK_50),
@@ -130,7 +147,7 @@ module tamagotchi (input wire CLOCK_50, input wire [3:0] KEY, input wire [9:0] S
         .medicine(medicine_pulse),
         .sick(sick),
         .health(),
-        .dead(dead),
+        .dead(),
         .health_low(),
         .sick_start()
     );

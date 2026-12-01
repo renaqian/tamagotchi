@@ -112,9 +112,7 @@ module pet_display #(
     // 80x60 pixels per picture, 26 pictures
     // Quartus loads these ROMs from MIF files during compilation.
 
-    wire [6:0] global_picture = character * 7'26 + picture;
-
-    reg [4:0] index_rom
+    wire [6:0] global_picture = character * 7'd26 + picture;
 
     (* ram_init_file = "MIF/pet_index.mif" *)
     reg [4:0] index_rom [0:NUM_PICS*IMG_SIZE-1];
@@ -122,13 +120,19 @@ module pet_display #(
     (* ram_init_file = "MIF/pet_palette.mif" *)
     reg [8:0] palette_rom [0:NUM_PICS*PAL_SIZE-1];
 
-    (* ram_init_file = "MIF/select_160_9.mif" *)
+    (* ram_init_file = "MIF/start_160_9.mif" *)
     reg [8:0] select_rom [0:SEL_SIZE-1];
+
+    (* ram_init_file = "MIF/game_over_160_9.mif" *)
+    reg [8:0] game_over_rom [0:SEL_SIZE-1];
 
     reg [8:0] sx;
     reg [7:0] sy;
     reg [6:0] selected; // pic num for this frame
     reg frame_select;
+    reg frame_over;
+    reg over1, over2;
+    reg [8:0] over_pixel1, over_pixel2;
     reg [1:0] frame_choice;
     reg frame_valid;
 
@@ -138,6 +142,7 @@ module pet_display #(
             sy <= 8'd0;
             selected <= 7'd0;
             frame_select <= 1'b1;
+            frame_over <= 1'b0;
             frame_choice <= 2'd0;
             frame_valid <= 1'b0;
 
@@ -145,8 +150,12 @@ module pet_display #(
             sx <= 9'd0;
             if (sy == H - 1) begin
                 sy <= 8'd0;
-                selected <= global_picture;
+                if (select_mode && choice_valid)
+                    selected <= choice * 7'd26 + 7'd14;
+                else
+                    selected <= global_picture;
                 frame_select <= select_mode;
+                frame_over <= (stage == DEAD);
                 frame_choice <= choice;
                 frame_valid <= choice_valid;
             end else
@@ -170,24 +179,40 @@ module pet_display #(
                   {3'b0, image_y, 4'b0} +
                   {6'b0, image_x};
 
-    wire [18:0] index_addr = selected * 19'd4800 + addr;
+    wire in_preview;
+    wire [6:0] preview_x;
+    wire [5:0] preview_y;
+    wire [12:0] preview_addr;
+    wire [12:0] pet_addr;
+    wire [18:0] index_addr;
+
+    assign in_preview = (sx >= 9'd80) && (sx < 9'd240) &&
+                        (sy >= 8'd64) && (sy < 8'd184);
+
+    // Divide screen coordinates by two, then subtract the window origin.
+    assign preview_x = (sx >> 1) - 9'd40;
+    assign preview_y = (sy >> 1) - 8'd32;
+
+    assign preview_addr = {1'b0, preview_y, 6'b0} +
+                        {3'b0, preview_y, 4'b0} +
+                        {6'b0, preview_x};
+
+    // Use local coordinates on menu screens and full-screen coordinates in play.
+    // Outside the preview window, read address zero to keep ROM reads valid.
+    assign pet_addr = (frame_select || frame_over) ?
+                    (in_preview ? preview_addr : 13'd0) : addr;
+
+    assign index_addr = selected * 19'd4800 + pet_addr;
 
     wire [7:0] sel_x = sx[8:1];
     wire [6:0] sel_y = sy[7:1];
 
     wire [14:0] sel_addr = {1'b0, sel_y, 7'b0} + {3'b0, sel_y, 5'b0} + {7'b0, sel_x};
-
-    wire [7:0] sel_y8 = {1'b0, sel_y};
-    wire in_outer = (sel_x  >= slot_x - 8'd3) && (sel_x  <= slot_x + 8'd42) &&
-                    (sel_y8 >= SLOT_Y - 8'd3) && (sel_y8 <= SLOT_Y + 8'd32);
-    wire in_inner = (sel_x  >= slot_x - 8'd1) && (sel_x  <= slot_x + 8'd40) &&
-                    (sel_y8 >= SLOT_Y - 8'd1) && (sel_y8 <= SLOT_Y + 8'd30);
-    wire highlight = frame_valid && in_outer && !in_inner;
     
     reg [4:0] colour_num;
     reg [8:0] sel_pixel1, sel_pixel2, pet_pixel;
     reg [6:0] pic1;
-    reg mode1, mode2, hl1, hl2;
+    reg mode1, mode2, overlay1, overlay2;
     reg [8:0] x1, x2;
     reg [7:0] y1, y2;
     reg valid1;
@@ -197,9 +222,14 @@ module pet_display #(
     always @(posedge clk) begin
         colour_num <= index_rom[index_addr];
         sel_pixel1 <= select_rom[sel_addr];
+        over_pixel1 <= game_over_rom[sel_addr];
+        over1 <= frame_over;
         pic1 <= selected;
         mode1 <= frame_select;
-        hl1 <= highlight;
+
+        // Show the pet on Start only when a valid style is selected.
+        // Always show the gravestone inside the Game Over window.
+        overlay1 <= in_preview && ((frame_select && frame_valid) || frame_over);
         x1 <= sx;
         y1 <= sy;
         valid1 <= resetn;
@@ -209,22 +239,38 @@ module pet_display #(
     always @(posedge clk) begin
         pet_pixel <= palette_rom[{pic1, colour_num}];
         sel_pixel2 <= sel_pixel1;
+        over_pixel2 <= over_pixel1;
+        over2 <= over1;
         mode2 <= mode1;
-        hl2 <= hl1;
+        overlay2 <= overlay1;
         x2 <= x1;
         y2 <= y1;
         valid2 <= resetn && valid1;
     end
 
+    // Choose the screen after its pixels pass through the pipeline.
     always @(posedge clk) begin
-        if (mode2)
-            color <= hl2 ? HIGHLIGHT_COLOR : sel_pixel2;
-        else
+        if (mode2) begin
+            if (overlay2) begin
+                color <= pet_pixel;
+            end else begin
+                color <= sel_pixel2;
+            end
+        end else if (over2) begin
+            if (overlay2) begin
+                color <= pet_pixel;
+            end else begin
+                color <= over_pixel2;
+            end
+        end else begin
             color <= pet_pixel;
+        end
+
         x <= x2;
         y <= y2;
         valid3 <= resetn && valid2;
-
-    // write every cycle: the scan rewrites every pixel
+    end
+    
     assign write = resetn && valid3;
-endmodule
+
+    endmodule
